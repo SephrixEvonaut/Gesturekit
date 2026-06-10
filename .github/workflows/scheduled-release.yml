@@ -1,0 +1,74 @@
+name: Scheduled Release
+
+# Each cron entry corresponds to one queued commit.
+# GitHub Actions runs in UTC — times below are UTC.
+on:
+  schedule:
+    - cron: '47 22 10 6 *'   # Jun 10 22:47 UTC — commit 1
+    - cron: '14 9 12 6 *'    # Jun 12 09:14 UTC — commit 2
+    - cron: '38 14 12 6 *'   # Jun 12 14:38 UTC — commit 3
+    - cron: '22 11 15 6 *'   # Jun 15 11:22 UTC — commit 4
+    - cron: '9 16 15 6 *'    # Jun 15 16:09 UTC — commit 5
+    - cron: '44 20 17 6 *'   # Jun 17 20:44 UTC — commit 6
+    - cron: '31 10 19 6 *'   # Jun 19 10:31 UTC — commit 7
+    - cron: '58 23 20 6 *'   # Jun 20 23:58 UTC — commit 8
+    - cron: '17 14 23 6 *'   # Jun 23 14:17 UTC — commit 9
+    - cron: '52 16 26 6 *'   # Jun 26 16:52 UTC — commit 10
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print next commit without shipping it'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+jobs:
+  ship-next:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "Tyler"
+          git config user.email "tylermcrae480@gmail.com"
+
+      - name: Fetch release-queue
+        run: git fetch origin release-queue
+
+      - name: Find next queued commit
+        id: next
+        run: |
+          NEXT=$(git log origin/release-queue --not origin/master --oneline --reverse | head -1 | awk '{print $1}')
+          if [ -z "$NEXT" ]; then
+            echo "status=empty" >> $GITHUB_OUTPUT
+          else
+            SUBJECT=$(git log --format="%s" -1 $NEXT)
+            echo "sha=$NEXT" >> $GITHUB_OUTPUT
+            echo "subject=$SUBJECT" >> $GITHUB_OUTPUT
+            echo "status=pending" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Nothing to ship
+        if: steps.next.outputs.status == 'empty'
+        run: echo "Queue is empty — all commits have been shipped to master."
+
+      - name: Dry run — show next commit
+        if: steps.next.outputs.status == 'pending' && github.event.inputs.dry_run == 'true'
+        run: |
+          echo "Next commit to ship:"
+          git log --format="%H%n%s%n%b" -1 ${{ steps.next.outputs.sha }}
+
+      - name: Cherry-pick and push
+        if: steps.next.outputs.status == 'pending' && github.event.inputs.dry_run != 'true'
+        run: |
+          echo "Shipping: ${{ steps.next.outputs.subject }}"
+          git cherry-pick ${{ steps.next.outputs.sha }}
+          git push origin master
+          echo "Done."
