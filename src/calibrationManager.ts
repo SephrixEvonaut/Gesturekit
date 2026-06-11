@@ -182,11 +182,15 @@ export function calculateThresholds(
   // CALCULATE THRESHOLDS
   // ========================================================================
 
-  // Single tap max: highest tap duration + 3 std devs + safety buffer
-  // This ensures all quick taps are captured with generous headroom
-  let singleTapMax = Math.round(singleStats.max + 3 * singleStats.stdDev + 20);
+  // Single tap max: 90th-percentile tap duration + 1 std dev + 20ms buffer.
+  // Using percentile90 (not max) avoids inflating the boundary when the user
+  // occasionally holds slightly longer than usual. Adding 1×stdDev gives
+  // just enough headroom without eating into the long-press zone.
+  let singleTapMax = Math.round(
+    singleStats.percentile90 + singleStats.stdDev + 20,
+  );
   reasoning.push(
-    `Single tap max (${singleTapMax}ms): max(${singleStats.max}ms) + 3×stdDev(${Math.round(singleStats.stdDev)}ms) + 20ms buffer`,
+    `Single tap max (${singleTapMax}ms): p90(${Math.round(singleStats.percentile90)}ms) + stdDev(${Math.round(singleStats.stdDev)}ms) + 20ms buffer`,
   );
 
   // Long press min: lowest long hold - safety margin
@@ -308,38 +312,26 @@ function calculateConfidenceScore(
     ? config.quickModeSamples
     : config.samplesPerStep;
 
-  // Deduct for missing samples
+  // Deduct for missing samples — only within categories that were actually
+  // attempted. A category with 0 samples was simply not part of this
+  // calibration session (e.g. super_long_hold when only quick+long gestures
+  // are enabled), so skip it entirely rather than penalising to ~44%.
+  // Multi-tap types are tracked separately because each rep yields a different
+  // number of gap values (1 / 2 / 3 per double / triple / quadruple rep).
   const categories = [
-    {
-      name: "single tap",
-      count: data.singleTaps.length,
-      expected: expectedSamples,
-    },
-    {
-      name: "long hold",
-      count: data.longHolds.length,
-      expected: expectedSamples,
-    },
-    {
-      name: "super long",
-      count: data.superLongHolds.length,
-      expected: expectedSamples,
-    },
-    {
-      name: "multi-tap gaps",
-      count:
-        data.doubleTapGaps.length +
-        data.tripleTapGaps.length +
-        data.quadrupleTapGaps.length,
-      expected: expectedSamples * 3,
-    },
+    { name: "single tap", count: data.singleTaps.length, expected: expectedSamples },
+    { name: "long hold", count: data.longHolds.length, expected: expectedSamples },
+    { name: "super long", count: data.superLongHolds.length, expected: expectedSamples },
+    { name: "double gaps", count: data.doubleTapGaps.length, expected: expectedSamples },
+    { name: "triple gaps", count: data.tripleTapGaps.length, expected: expectedSamples * 2 },
+    { name: "quadruple gaps", count: data.quadrupleTapGaps.length, expected: expectedSamples * 3 },
   ];
 
   for (const cat of categories) {
+    if (cat.count === 0) continue; // step not performed — don't penalise
     const missing = Math.max(0, cat.expected - cat.count);
     if (missing > 0) {
-      const deduction = missing * 2; // -2 points per missing sample
-      score -= deduction;
+      score -= missing * 2; // -2 points per missing sample
     }
   }
 
