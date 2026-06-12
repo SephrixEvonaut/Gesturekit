@@ -93,6 +93,11 @@ export const OMEGA_KEY_THRESHOLDS: Record<InputKey, number> = {
   // Default threshold
   ";": 380, // Default estimate
 
+  // Azeron joystick numpad keys
+  NUMPAD4: 380,
+  NUMPAD5: 380,
+  NUMPAD6: 380,
+
   // Spacebar
   SPACEBAR: 380,
 

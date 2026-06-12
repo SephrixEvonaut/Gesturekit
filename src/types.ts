@@ -42,6 +42,10 @@ export const INPUT_KEYS = [
   "MIDDLE_CLICK",
   // Semicolon key
   ";",
+  // Azeron joystick numpad keys
+  "NUMPAD4",
+  "NUMPAD5",
+  "NUMPAD6",
   // Auxiliary function keys
   "F10",
   "F11",
