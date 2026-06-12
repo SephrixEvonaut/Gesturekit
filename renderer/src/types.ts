@@ -32,6 +32,8 @@ export interface GestureDefinition {
   name: string;
   description: string;
   enabled: boolean;
+  /** User has signed off to collect calibration data for this gesture type */
+  approved: boolean;
   category: "tap" | "hold" | "toggle" | "multi-tap";
   calibrationSteps: CalibrationStep[];
 }
@@ -125,6 +127,19 @@ export interface BackendInfo {
   capabilities: string[];
 }
 
+export interface OnboardingState {
+  version: number;
+  completed: boolean;
+  step: number;
+  useCase: "gaming" | "communication" | "business" | "general" | null;
+  keyStyle: "standard" | "custom" | null;
+  comfortKeys: string[];
+  skippedAt: number | null;
+  lastShownAt: number | null;
+  reminderCount: number;
+  appliedToProfileId: string | null;
+}
+
 export interface ExecutionInfo {
   id: string;
   gesture: string;
@@ -194,6 +209,10 @@ export interface ElectronAPI {
   getBackendInfo(): Promise<BackendInfo>;
   getActiveExecutions(): Promise<ExecutionInfo[]>;
   removeAllListeners(): void;
+
+  // Onboarding
+  getOnboardingState(): Promise<OnboardingState>;
+  saveOnboardingState(state: OnboardingState): Promise<void>;
 
   // Gesture definitions
   listGestureDefinitions(): Promise<GestureDefinition[]>;
