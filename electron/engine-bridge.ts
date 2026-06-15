@@ -121,21 +121,23 @@ interface GestureDefinition {
   name: string;
   description: string;
   enabled: boolean;
+  /** User has signed off to collect calibration data for this gesture type */
+  approved: boolean;
   category: "tap" | "hold" | "toggle" | "multi-tap";
   calibrationSteps: string[];
 }
 
 const DEFAULT_GESTURE_DEFINITIONS: GestureDefinition[] = [
-  { id: "quick", name: "Quick", description: "Single quick tap and release", enabled: true, category: "tap", calibrationSteps: ["single_tap"] },
-  { id: "long", name: "Long", description: "Hold for ~500ms then release", enabled: true, category: "hold", calibrationSteps: ["long_hold"] },
-  { id: "super_long", name: "Super Long", description: "Hold for ~1 second then release", enabled: true, category: "hold", calibrationSteps: ["super_long_hold"] },
-  { id: "q_toggle", name: "Quick Toggle", description: "Two quick taps to toggle state", enabled: true, category: "toggle", calibrationSteps: ["single_tap", "double_tap"] },
-  { id: "l_toggle", name: "Long Toggle", description: "Two long holds to toggle state", enabled: true, category: "toggle", calibrationSteps: ["long_hold", "double_tap"] },
-  { id: "quick_f2", name: "Quick F2", description: "Quick tap variant for secondary layer", enabled: false, category: "tap", calibrationSteps: ["single_tap"] },
-  { id: "long_f2", name: "Long F2", description: "Long hold variant for secondary layer", enabled: false, category: "hold", calibrationSteps: ["long_hold"] },
-  { id: "double", name: "Double Tap", description: "Double-tap the key quickly", enabled: false, category: "multi-tap", calibrationSteps: ["single_tap", "double_tap"] },
-  { id: "triple", name: "Triple Tap", description: "Triple-tap the key quickly", enabled: false, category: "multi-tap", calibrationSteps: ["single_tap", "triple_tap"] },
-  { id: "quadruple", name: "Quadruple Tap", description: "Quadruple-tap the key quickly", enabled: false, category: "multi-tap", calibrationSteps: ["single_tap", "quadruple_tap"] },
+  { id: "quick",     name: "Quick",        description: "Single quick tap and release",               enabled: true,  approved: true,  category: "tap",       calibrationSteps: ["single_tap"] },
+  { id: "long",      name: "Long",         description: "Hold for ~500ms then release",               enabled: true,  approved: true,  category: "hold",      calibrationSteps: ["long_hold"] },
+  { id: "super_long",name: "Super Long",   description: "Hold for ~1 second then release",            enabled: true,  approved: false, category: "hold",      calibrationSteps: ["super_long_hold"] },
+  { id: "q_toggle",  name: "Quick Toggle", description: "Two quick taps to toggle state",             enabled: true,  approved: false, category: "toggle",    calibrationSteps: ["single_tap", "double_tap"] },
+  { id: "l_toggle",  name: "Long Toggle",  description: "Two long holds to toggle state",             enabled: true,  approved: false, category: "toggle",    calibrationSteps: ["long_hold", "double_tap"] },
+  { id: "quick_f2",  name: "Quick F2",     description: "Quick tap variant for secondary layer",      enabled: false, approved: false, category: "tap",       calibrationSteps: ["single_tap"] },
+  { id: "long_f2",   name: "Long F2",      description: "Long hold variant for secondary layer",      enabled: false, approved: false, category: "hold",      calibrationSteps: ["long_hold"] },
+  { id: "double",    name: "Double Tap",   description: "Double-tap the key quickly",                 enabled: false, approved: false, category: "multi-tap", calibrationSteps: ["single_tap", "double_tap"] },
+  { id: "triple",    name: "Triple Tap",   description: "Triple-tap the key quickly",                 enabled: false, approved: false, category: "multi-tap", calibrationSteps: ["single_tap", "triple_tap"] },
+  { id: "quadruple", name: "Quadruple Tap",description: "Quadruple-tap the key quickly",              enabled: false, approved: false, category: "multi-tap", calibrationSteps: ["single_tap", "quadruple_tap"] },
 ];
 
 function getGestureDefsStorePath(): string {
@@ -148,7 +150,16 @@ function loadGestureDefinitions(): GestureDefinition[] {
     if (!fs.existsSync(filePath)) return [...DEFAULT_GESTURE_DEFINITIONS];
     const raw = fs.readFileSync(filePath, "utf-8");
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [...DEFAULT_GESTURE_DEFINITIONS];
+    if (!Array.isArray(parsed)) return [...DEFAULT_GESTURE_DEFINITIONS];
+    // Migration: add approved field when loading older persisted definitions that
+    // predate the approval system. quick and long are approved by default; all
+    // others start unapproved so users opt in incrementally.
+    return parsed.map((g: any) => ({
+      ...g,
+      approved: g.approved !== undefined
+        ? g.approved
+        : (g.id === "quick" || g.id === "long"),
+    }));
   } catch {
     return [...DEFAULT_GESTURE_DEFINITIONS];
   }
@@ -160,6 +171,58 @@ function saveGestureDefinitions(defs: GestureDefinition[]): void {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify(defs, null, 2), "utf-8");
   console.log(`[gesture-defs] ✅ saved ${defs.length} definitions`);
+}
+
+// ============================================================================
+// ONBOARDING STATE PERSISTENCE
+// ============================================================================
+
+export interface OnboardingState {
+  version: number;
+  completed: boolean;
+  step: number;
+  useCase: "gaming" | "communication" | "business" | "general" | null;
+  keyStyle: "standard" | "custom" | null;
+  comfortKeys: string[];
+  skippedAt: number | null;
+  lastShownAt: number | null;
+  reminderCount: number;
+  appliedToProfileId: string | null;
+}
+
+const DEFAULT_ONBOARDING: OnboardingState = {
+  version: 1,
+  completed: false,
+  step: 0,
+  useCase: null,
+  keyStyle: null,
+  comfortKeys: [],
+  skippedAt: null,
+  lastShownAt: null,
+  reminderCount: 0,
+  appliedToProfileId: null,
+};
+
+function getOnboardingStorePath(): string {
+  return path.join(app.getPath("userData"), "onboarding.json");
+}
+
+function loadOnboardingState(): OnboardingState {
+  try {
+    const filePath = getOnboardingStorePath();
+    if (!fs.existsSync(filePath)) return { ...DEFAULT_ONBOARDING };
+    const raw = fs.readFileSync(filePath, "utf-8");
+    return { ...DEFAULT_ONBOARDING, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_ONBOARDING };
+  }
+}
+
+function saveOnboardingStateToDisk(state: OnboardingState): void {
+  const filePath = getOnboardingStorePath();
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(state, null, 2), "utf-8");
 }
 
 // ============================================================================
@@ -414,12 +477,31 @@ export class EngineBridge {
 
       if (!activeGui || activeGui.bindings.length === 0) {
         console.warn(
-          "⚠️ No active GUI profile with bindings — starting in mock mode",
+          "⚠️ No active GUI profile with bindings — starting input-only mode (no gesture detection)",
         );
+        // Still start input listener so InputMonitor receives key events for device testing
+        this.inputListener = new this.InputListenerClass((event: any) => {
+          if (!this._running) return;
+          if ("key" in event) {
+            this.sendEvent("event:key", {
+              key: event.key,
+              type: event.type,
+              timestamp: Date.now(),
+            });
+          } else if ("button" in event) {
+            this.sendEvent("event:key", {
+              key: event.button,
+              type: event.type,
+              timestamp: Date.now(),
+            });
+          }
+        });
+        await this.inputListener.start();
         this._running = true;
         this._startedAt = Date.now();
-        this.activeProfileName = "No Profile";
-        return { status: "started", mock: true };
+        this.activeProfileName = activeGui?.name ?? "No Bindings";
+        this.currentBackend = "none";
+        return { status: "started", mock: false };
       }
 
       console.log(
@@ -771,6 +853,18 @@ export class EngineBridge {
   }
 
   // ========================================================================
+  // ONBOARDING
+  // ========================================================================
+
+  getOnboardingState(): OnboardingState {
+    return loadOnboardingState();
+  }
+
+  saveOnboardingState(state: OnboardingState): void {
+    saveOnboardingStateToDisk(state);
+  }
+
+  // ========================================================================
   // CALIBRATION (GUI-driven)
   // ========================================================================
 
@@ -1085,6 +1179,36 @@ export class EngineBridge {
     this.calCompletions = 0;
     this.calRawData.clear();
     console.log("[calibration] session stopped");
+
+    // Restart engine input listener if engine was running before calibration
+    if (this._running && !this.inputListener && this.InputListenerClass) {
+      console.log("[calibration] restarting engine input listener");
+      const detector = this.gestureDetector;
+      let keyEventCount = 0;
+      this.inputListener = new this.InputListenerClass((event: any) => {
+        if (!this._running) return;
+        if ("key" in event) {
+          keyEventCount++;
+          if (keyEventCount <= 20 || keyEventCount % 50 === 0) {
+            console.log(`🔑 [INPUT] key="${event.key}" type="${event.type}" (#${keyEventCount})`);
+          }
+          this.sendEvent("event:key", { key: event.key, type: event.type, timestamp: Date.now() });
+          if (detector) {
+            if (event.type === "down") detector.handleKeyDown(event.key);
+            else detector.handleKeyUp(event.key);
+          }
+        } else if ("button" in event) {
+          console.log(`🖱️ [INPUT] button="${event.button}" type="${event.type}"`);
+          if (detector) {
+            if (event.type === "down") detector.handleMouseDown?.(event.button);
+            else detector.handleMouseUp?.(event.button);
+          }
+        }
+      });
+      this.inputListener.start().catch((err: unknown) => {
+        console.warn("[calibration] failed to restart input listener:", err);
+      });
+    }
   }
 
   /** Internal: handle key events during calibration */
