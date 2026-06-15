@@ -87,4 +87,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.removeAllListeners("event:traffic");
     ipcRenderer.removeAllListeners("event:calibration-sample");
   },
+
+  // Onboarding
+  getOnboardingState: () => ipcRenderer.invoke("onboarding:get"),
+  saveOnboardingState: (state: unknown) =>
+    ipcRenderer.invoke("onboarding:save", state),
 });

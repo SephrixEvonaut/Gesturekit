@@ -157,4 +157,13 @@ export async function registerIpcHandlers(
     const result = bridge.getActiveExecutions();
     return result.data;
   });
+
+  // Onboarding
+  ipcMain.handle("onboarding:get", async () => {
+    return bridge.getOnboardingState();
+  });
+
+  ipcMain.handle("onboarding:save", async (_event, state: unknown) => {
+    bridge.saveOnboardingState(state as any);
+  });
 }
