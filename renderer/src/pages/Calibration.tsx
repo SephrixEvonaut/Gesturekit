@@ -12,6 +12,16 @@ import type {
 // Constants
 // ═══════════════════════════════════════════════════════════════════
 
+// Master list of all keys the engine can detect as input — mirrors src/types.ts INPUT_KEYS
+const ALL_INPUT_KEYS = [
+  "W", "A", "S", "D", "B", "I", "Y", "U", "T", "C", "H", "P",
+  "E", "F", "G", "F2", "SPACEBAR", "Q",
+  "1", "2", "3", "4", "5", "6", "7", "8",
+  "=", "MIDDLE_CLICK", ";",
+  "NUMPAD4", "NUMPAD5", "NUMPAD6",
+  "F10", "F11", "F12", "INSERT",
+] as const;
+
 // Master ordering for calibration steps (used to sort derived steps)
 const STEP_ORDER: CalibrationStep[] = [
   "single_tap",
@@ -47,6 +57,89 @@ type Phase = "select" | "calibrating" | "results";
 const api = (window as any).electronAPI;
 
 // ═══════════════════════════════════════════════════════════════════
+// Locked gestures section — shown in select phase
+// ═══════════════════════════════════════════════════════════════════
+
+const CATEGORY_COLORS: Record<string, string> = {
+  tap: "text-emerald-400",
+  hold: "text-amber-400",
+  toggle: "text-purple-400",
+  "multi-tap": "text-blue-400",
+};
+
+function LockedGesturesSection({
+  locked,
+  onApprove,
+}: {
+  locked: GestureDefinition[];
+  onApprove: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="rounded-lg border border-zinc-800 bg-zinc-900/60">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-4 py-3 text-xs text-zinc-500 hover:text-zinc-400 transition select-none"
+      >
+        <span className={`inline-block transition-transform duration-150 text-[10px] ${open ? "rotate-90" : ""}`}>
+          ▶
+        </span>
+        <span className="font-medium">
+          {open ? "Hide" : `${locked.length} gesture type${locked.length !== 1 ? "s" : ""} available to unlock`}
+        </span>
+        {!open && (
+          <span className="text-zinc-700">— approve any to add its calibration steps</span>
+        )}
+      </button>
+
+      {open && (
+        <div className="px-4 pb-4 space-y-2 border-t border-zinc-800">
+          <p className="text-[11px] text-zinc-600 pt-3 pb-1">
+            These gesture types aren't included in calibration yet. Approve one to
+            add its required steps to your next session.
+          </p>
+          {locked.map((g) => (
+            <div
+              key={g.id}
+              className="flex items-center gap-3 rounded-lg border border-zinc-800/60 bg-zinc-900 px-3 py-2.5"
+            >
+              {/* Lock */}
+              <svg className="w-3.5 h-3.5 text-zinc-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs font-semibold ${CATEGORY_COLORS[g.category] ?? "text-zinc-400"}`}>
+                    {g.name}
+                  </span>
+                  <span className="text-[10px] text-zinc-600 truncate">{g.description}</span>
+                </div>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {g.calibrationSteps.map((s) => (
+                    <span key={s} className="rounded bg-zinc-800 border border-zinc-700 px-1.5 py-0.5 text-[9px] font-mono text-zinc-500">
+                      {STEP_LABELS[s] ?? s}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                onClick={() => onApprove(g.id)}
+                className="shrink-0 rounded bg-blue-600/70 hover:bg-blue-600 border border-blue-500/30 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors"
+              >
+                Approve
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // Component
 // ═══════════════════════════════════════════════════════════════════
 
@@ -60,14 +153,15 @@ export default function Calibration() {
   > | null>(null);
   const [gestureDefs, setGestureDefs] = useState<GestureDefinition[]>([]);
 
-  // ── Derive calibration steps from enabled gesture definitions ──
+  // ── Derive calibration steps from APPROVED gesture definitions only ──
+  // Approved = user has signed off to collect data for this gesture type.
+  // Unapproved gestures are shown below the key grid as unlockable options.
   const activeSteps: CalibrationStep[] = useMemo(() => {
-    const enabled = gestureDefs.filter((g) => g.enabled);
+    const approved = gestureDefs.filter((g) => g.approved);
     const needed = new Set<CalibrationStep>();
-    for (const g of enabled) {
+    for (const g of approved) {
       for (const s of g.calibrationSteps) needed.add(s as CalibrationStep);
     }
-    // Return in canonical order
     return STEP_ORDER.filter((s) => needed.has(s));
   }, [gestureDefs]);
 
@@ -119,7 +213,15 @@ export default function Calibration() {
   }, []);
 
   // ── Key selection ─────────────────────────────────────────────
+  const [showExtraKeys, setShowExtraKeys] = useState(false);
+
   const inputKeys = activeProfile?.inputKeys ?? [];
+  const outputKeys = activeProfile?.outputKeys ?? [];
+
+  // Keys in the engine registry that aren't already this profile's input or output keys
+  const extraKeys = ALL_INPUT_KEYS.filter(
+    (k) => !inputKeys.includes(k) && !outputKeys.includes(k),
+  );
 
   const toggleKey = (k: string) => {
     setSelectedKeys((prev) =>
@@ -128,6 +230,15 @@ export default function Calibration() {
   };
   const selectAll = () => setSelectedKeys([...inputKeys]);
   const selectNone = () => setSelectedKeys([]);
+
+  // Approve a gesture type directly from the calibration page
+  const approveGestureDef = useCallback(async (id: string) => {
+    const updated = gestureDefs.map((g) =>
+      g.id === id ? { ...g, approved: true, enabled: true } : g,
+    );
+    setGestureDefs(updated);
+    await api.saveGestureDefinitions?.(updated);
+  }, [gestureDefs]);
 
   // ── Start calibration ─────────────────────────────────────────
   const startCalibration = useCallback(async () => {
@@ -319,7 +430,61 @@ export default function Calibration() {
                 })}
               </div>
             )}
+
+            {/* ── Extra keys pouch ─────────────────────────────── */}
+            {extraKeys.length > 0 && (
+              <div className="mt-3 border-t border-zinc-700/50 pt-3">
+                <button
+                  onClick={() => setShowExtraKeys((v) => !v)}
+                  className="flex items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-400 transition select-none"
+                >
+                  <span
+                    className={`inline-block transition-transform duration-150 ${showExtraKeys ? "rotate-90" : ""}`}
+                  >
+                    ▶
+                  </span>
+                  {showExtraKeys ? "Hide" : `View ${extraKeys.length} more keys`}
+                  <span className="text-zinc-600">— engine registry, not in this profile</span>
+                </button>
+
+                {showExtraKeys && (
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {extraKeys.map((k) => {
+                      const selected = selectedKeys.includes(k);
+                      const hasCal = !!existingCal?.[k];
+                      return (
+                        <button
+                          key={k}
+                          onClick={() => toggleKey(k)}
+                          className={`
+                            relative rounded px-3 py-2 font-mono text-sm font-bold transition opacity-70 hover:opacity-100
+                            ${
+                              selected
+                                ? "bg-blue-600/80 text-white ring-2 ring-blue-400/70 opacity-100"
+                                : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-300 border border-zinc-700"
+                            }
+                          `}
+                        >
+                          {k}
+                          {hasCal && (
+                            <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-emerald-400/70" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* ── Locked gesture types — approve to unlock ─────── */}
+          {gestureDefs.filter((g) => !g.approved).length > 0 && (
+            <LockedGesturesSection
+              locked={gestureDefs.filter((g) => !g.approved)}
+              onApprove={approveGestureDef}
+            />
+          )}
 
           {/* Start button */}
           <button
@@ -344,7 +509,7 @@ export default function Calibration() {
             <p className="font-medium text-zinc-400">How it works</p>
             <p>
               For each key you'll perform {activeSteps.length} calibration steps
-              based on your enabled gestures.
+              based on your approved gesture types.
             </p>
             <p>
               The system measures your natural timing and calculates per-key
@@ -534,57 +699,116 @@ export default function Calibration() {
             </table>
           </div>
 
-          {/* Threshold visualization */}
-          {Object.entries(results).map(([key, cal]) => (
-            <div
-              key={key}
-              className="rounded-lg border border-zinc-700 bg-zinc-800/60 p-3"
-            >
-              <div className="text-xs text-zinc-400 mb-2">
-                <span className="font-mono font-bold text-zinc-200">{key}</span>{" "}
-                — Timeline (ms)
+          {/* Threshold visualization + per-step fidelity */}
+          {Object.entries(results).map(([key, cal]) => {
+            // Compute CoV-based fidelity % per step (only steps that ran)
+            const stepFidelity = STEP_ORDER.map((s) => {
+              const stats = stepResults[`${key}:${s}`];
+              if (!stats) return null;
+              const cov = stats.mean > 0 ? stats.stdDev / stats.mean : 0;
+              const fidelity = Math.max(0, Math.min(100, Math.round((1 - cov) * 100)));
+              return { step: s, fidelity, ...stats };
+            }).filter(Boolean) as Array<{
+              step: CalibrationStep;
+              fidelity: number;
+              mean: number;
+              stdDev: number;
+              min: number;
+              max: number;
+            }>;
+
+            return (
+              <div
+                key={key}
+                className="rounded-lg border border-zinc-700 bg-zinc-800/60 p-3 space-y-3"
+              >
+                {/* Timeline */}
+                <div>
+                  <div className="text-xs text-zinc-400 mb-2">
+                    <span className="font-mono font-bold text-zinc-200">{key}</span>{" "}
+                    — Threshold timeline (ms)
+                  </div>
+                  <div className="relative h-6 rounded bg-zinc-900 overflow-hidden">
+                    <div
+                      className="absolute inset-y-0 bg-blue-600/40 border-r border-blue-400"
+                      style={{ left: 0, width: `${(cal.singleTapMax / cal.cancelThreshold) * 100}%` }}
+                    />
+                    <div
+                      className="absolute inset-y-0 bg-amber-600/40 border-r border-amber-400"
+                      style={{
+                        left: `${(cal.longPressMin / cal.cancelThreshold) * 100}%`,
+                        width: `${((cal.longPressMax - cal.longPressMin) / cal.cancelThreshold) * 100}%`,
+                      }}
+                    />
+                    <div
+                      className="absolute inset-y-0 bg-red-600/40 border-r border-red-400"
+                      style={{
+                        left: `${(cal.superLongMin / cal.cancelThreshold) * 100}%`,
+                        width: `${((cal.superLongMax - cal.superLongMin) / cal.cancelThreshold) * 100}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[10px] text-zinc-500 mt-1">
+                    <span>0</span>
+                    <span className="text-blue-400">Quick &lt;{cal.singleTapMax}</span>
+                    <span className="text-amber-400">Long {cal.longPressMin}–{cal.longPressMax}</span>
+                    <span className="text-red-400">Super {cal.superLongMin}–{cal.superLongMax}</span>
+                    <span>{cal.cancelThreshold}</span>
+                  </div>
+                </div>
+
+                {/* Per-step fidelity bars */}
+                {stepFidelity.length > 0 && (
+                  <div>
+                    <div className="text-[10px] text-zinc-500 mb-1.5 font-medium">
+                      Step fidelity — consistency of samples collected
+                    </div>
+                    <div className="space-y-1.5">
+                      {stepFidelity.map(({ step, fidelity, mean, stdDev, min, max }) => (
+                        <div key={step} className="flex items-center gap-2 text-[10px]">
+                          <span className="w-24 shrink-0 text-zinc-500">
+                            {STEP_LABELS[step]}
+                          </span>
+                          <span className="font-mono text-zinc-400 w-14 shrink-0">
+                            μ {mean}ms
+                          </span>
+                          <span className="font-mono text-zinc-600 w-14 shrink-0">
+                            σ {stdDev}ms
+                          </span>
+                          <span className="font-mono text-zinc-700 w-20 shrink-0 hidden sm:block">
+                            [{min}–{max}]
+                          </span>
+                          <div className="flex-1 h-1.5 rounded-full bg-zinc-700">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                fidelity >= 80
+                                  ? "bg-emerald-500"
+                                  : fidelity >= 60
+                                    ? "bg-yellow-500"
+                                    : "bg-red-500"
+                              }`}
+                              style={{ width: `${fidelity}%` }}
+                            />
+                          </div>
+                          <span
+                            className={`w-8 text-right font-semibold shrink-0 ${
+                              fidelity >= 80
+                                ? "text-emerald-400"
+                                : fidelity >= 60
+                                  ? "text-yellow-400"
+                                  : "text-red-400"
+                            }`}
+                          >
+                            {fidelity}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-              <div className="relative h-6 rounded bg-zinc-900 overflow-hidden">
-                {/* Quick zone */}
-                <div
-                  className="absolute inset-y-0 bg-blue-600/40 border-r border-blue-400"
-                  style={{
-                    left: 0,
-                    width: `${(cal.singleTapMax / cal.cancelThreshold) * 100}%`,
-                  }}
-                />
-                {/* Long zone */}
-                <div
-                  className="absolute inset-y-0 bg-amber-600/40 border-r border-amber-400"
-                  style={{
-                    left: `${(cal.longPressMin / cal.cancelThreshold) * 100}%`,
-                    width: `${((cal.longPressMax - cal.longPressMin) / cal.cancelThreshold) * 100}%`,
-                  }}
-                />
-                {/* Super long zone */}
-                <div
-                  className="absolute inset-y-0 bg-red-600/40 border-r border-red-400"
-                  style={{
-                    left: `${(cal.superLongMin / cal.cancelThreshold) * 100}%`,
-                    width: `${((cal.superLongMax - cal.superLongMin) / cal.cancelThreshold) * 100}%`,
-                  }}
-                />
-              </div>
-              <div className="flex justify-between text-[10px] text-zinc-500 mt-1">
-                <span>0</span>
-                <span className="text-blue-400">
-                  Quick &lt;{cal.singleTapMax}
-                </span>
-                <span className="text-amber-400">
-                  Long {cal.longPressMin}–{cal.longPressMax}
-                </span>
-                <span className="text-red-400">
-                  Super {cal.superLongMin}–{cal.superLongMax}
-                </span>
-                <span>{cal.cancelThreshold}</span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {/* Action buttons */}
           <div className="flex gap-3">
