@@ -1,0 +1,112 @@
+[
+  {
+    "id": 1,
+    "shipped": false,
+    "fireAt": "2026-06-10T22:47:00",
+    "subject": "fix(calibration): three scoring bugs that capped confidence at 44 percent",
+    "body": "- singleTapMax now uses p90+stdDev+20 instead of max+3stdDev+20; avoids inflating the boundary when the user occasionally holds slightly longer than usual and eating into the long-press zone\n- Multi-tap gap categories split per rep type (double/triple/quadruple) with correct multipliers 1x/2x/3x; the old single bucket with a 3x expected count was under-counting double-tap gaps by half\n- Confidence scoring now skips any category with zero samples; a Quick+Long-only session no longer gets penalised for not collecting super-long or multi-tap data it was never asked for",
+    "files": [
+      "src/calibrationManager.ts"
+    ]
+  },
+  {
+    "id": 2,
+    "shipped": false,
+    "fireAt": "2026-06-12T09:14:00",
+    "subject": "feat(types): register Azeron NUMPAD4/5/6 keys in engine registry and default thresholds",
+    "body": "NUMPAD4, NUMPAD5, NUMPAD6 added to INPUT_KEYS and to OMEGA_KEY_THRESHOLDS with 380ms default. These are the three left-hand thumbstick buttons on the Azeron Cyborg that were silently absent from the engine registry — any binding to them would be ignored at runtime.",
+    "files": [
+      "src/omegaTypes.ts",
+      "src/types.ts"
+    ]
+  },
+  {
+    "id": 3,
+    "shipped": false,
+    "fireAt": "2026-06-12T14:38:00",
+    "subject": "feat(renderer-types): add GestureDefinition.approved, OnboardingState shape, and IPC contract",
+    "body": "GestureDefinition gains an approved boolean on the renderer side. approved means the user has explicitly signed off on collecting calibration data for this gesture type; enabled still controls runtime detection independently.\n\nNew OnboardingState interface: version, completed, step, useCase (gaming/communication/business/general), keyStyle (standard/custom), comfortKeys[], skippedAt, lastShownAt, reminderCount, appliedToProfileId. ElectronAPI extended with getOnboardingState() and saveOnboardingState() so renderer components can read and write setup progress over IPC.",
+    "files": [
+      "renderer/src/types.ts"
+    ]
+  },
+  {
+    "id": 4,
+    "shipped": false,
+    "fireAt": "2026-06-15T11:22:00",
+    "subject": "feat(engine-bridge): define gesture catalog with approval defaults and persist onboarding state",
+    "body": "DEFAULT_GESTURE_DEFINITIONS establishes the full 10-gesture catalog. Quick and Long are approved by default so new users can calibrate immediately. Super Long, toggles, and all multi-tap types start unapproved — users opt in as they need them.\n\nMigration runs on loadGestureDefinitions() for any saved definition missing the approved field: quick and long stay approved, everything else defaults to false. This preserves existing user configs without forcing them through re-approval.\n\nOnboarding persistence: loadOnboardingState() reads userData/onboarding.json and returns sane defaults on first run; saveOnboardingStateToDisk() writes atomically. EngineBridge exposes both as getOnboardingState() and saveOnboardingState().",
+    "files": [
+      "electron/engine-bridge.ts"
+    ]
+  },
+  {
+    "id": 5,
+    "shipped": false,
+    "fireAt": "2026-06-15T16:09:00",
+    "subject": "feat(ipc): wire onboarding state reads and writes through IPC handles and preload",
+    "body": "Two new IPC handles: onboarding:get and onboarding:save, both delegating to the EngineBridge methods added in the previous commit. Preload exposes getOnboardingState() and saveOnboardingState() on window.electronAPI so any renderer component can call them directly without touching the engine event bus.",
+    "files": [
+      "electron/ipc-handlers.ts",
+      "electron/preload.ts"
+    ]
+  },
+  {
+    "id": 6,
+    "shipped": false,
+    "fireAt": "2026-06-17T20:44:00",
+    "subject": "feat(calibration-ui): restrict active steps to approved gestures and add per-step fidelity bars",
+    "body": "activeSteps is derived from gestureDefs.filter(g => g.approved) only. If nothing is approved the wizard shows an unlock prompt pointing to the Gesture Gallery instead of running empty steps. Calibration data is never collected for a gesture type the user has not explicitly opted into.\n\nResults phase gains a per-step fidelity section: each step shows name, mean ms, stdDev, [min-max] range, and a CoV-based bar (green >= 80%, yellow >= 60%, red < 60%). A collapsible LockedGesturesSection in the key-select phase lets users approve a gesture type without navigating away.",
+    "files": [
+      "renderer/src/pages/Calibration.tsx"
+    ]
+  },
+  {
+    "id": 7,
+    "shipped": false,
+    "fireAt": "2026-06-19T10:31:00",
+    "subject": "feat(gesture-gallery): Approved/Locked two-section layout with approve and revoke flow",
+    "body": "Page rebuilt around the approved boolean. Approved gestures appear at the top with a green checkmark badge, an enable/disable toggle for runtime detection, an edit button, and a two-step revoke (click Revoke then confirm). Locked gestures sit below with a lock icon, their required calibration steps listed, and an Approve CTA that sets both approved and enabled in one action.\n\nA calibration coverage summary above both sections lists the step types currently active across all approved gestures so it is always clear what a session will collect.",
+    "files": [
+      "renderer/src/pages/GestureGallery.tsx"
+    ]
+  },
+  {
+    "id": 8,
+    "shipped": false,
+    "fireAt": "2026-06-20T23:58:00",
+    "subject": "feat(onboarding): use-case quiz modal with comfort-key picker and 3-day skip cadence",
+    "body": "New OnboardingModal component. Step 0: pick use case (gaming / communication / business / general). Step 1 (gaming only): standard WASD or custom layout. Step 2: key picker grid — gaming+standard pre-selects the 13 standard keys (1-6, W A S D, Q E, SPACEBAR) with everything individually togglable; communication path highlights push-to-talk defaults. Step 3: summary chip list with a Done button that writes completed=true.\n\nSkipping sets skippedAt; the modal will not reappear for 72 hours and stops reminding after 12 skips.",
+    "files": [
+      "renderer/src/components/OnboardingModal.tsx"
+    ]
+  },
+  {
+    "id": 9,
+    "shipped": false,
+    "fireAt": "2026-06-23T14:17:00",
+    "subject": "feat(app-shell): wire onboarding modal and reminder banner; fix Vite crossorigin and CSP",
+    "body": "App.tsx loads onboarding state on mount and opens the modal automatically when setup is due. An amber top-bar banner appears 24 hours after the last skip with a Continue setup button; dismissing it snoozes to the next day.\n\nVite config adds base: './' so asset URLs resolve correctly when Electron loads the build from a file:// path. A removeCrossOrigin plugin strips the crossorigin attribute Vite injects on module scripts, which was triggering CORS errors under file://. The overly restrictive Content-Security-Policy in index.html is removed — it was blocking Tailwind inline styles.",
+    "files": [
+      "renderer/src/App.tsx",
+      "renderer/index.html",
+      "renderer/vite.config.ts"
+    ]
+  },
+  {
+    "id": 10,
+    "shipped": false,
+    "fireAt": "2026-06-26T16:52:00",
+    "subject": "docs: project structure map, voice-query plan, and commit dispatch tooling",
+    "body": "PROJECT_STRUCTURE.md documents the full monorepo: core engine (src/), Electron main process (electron/), React renderer (renderer/src/), and the scripts/ directory.\n\nVOICE_VECTOR_PLAN.md is a three-tier integration roadmap. Tier 1 uses LangChain over existing profile JSON with no new infrastructure. Tier 2 adds local Chroma for cross-session search. Tier 3 routes queries through self-hosted n8n. Includes STT/TTS option tables, ready-to-paste LLM system prompts and tool definitions, an Electron wiring sketch, and cost estimates at roughly $0.007 per voice query.\n\nscripts/commit-queue.json, ship-next-commit.ps1, and schedule-commits.ps1 are the dispatch tooling used to stage and release these commits on a schedule.",
+    "files": [
+      "PROJECT_STRUCTURE.md",
+      "VOICE_VECTOR_PLAN.md",
+      "scripts/commit-queue.json",
+      "scripts/ship-next-commit.ps1",
+      "scripts/schedule-commits.ps1",
+      "scripts/auto-ship.mjs",
+      "package.json"
+    ]
+  }
+]

@@ -45,7 +45,10 @@
     "teensy:test:latency": "tsx scripts/teensyTest.ts --latency",
     "calibrate": "node dist/calibrationCli.js",
     "calibrate:hot": "node dist/calibrationCli.js --hot-reload",
-    "calibrate:quick": "node dist/calibrationCli.js --quick"
+    "calibrate:quick": "node dist/calibrationCli.js --quick",
+    "ship": "node scripts/auto-ship.mjs",
+    "ship:next": "powershell -NonInteractive -File scripts/ship-next-commit.ps1",
+    "ship:status": "powershell -NonInteractive -File scripts/ship-next-commit.ps1 -DryRun"
   },
   "dependencies": {
     "node-global-key-listener": "^0.3.0",
